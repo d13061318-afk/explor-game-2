@@ -1,0 +1,1249 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>晨光村落：夜幕禁忌版</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            font-family: 'Noto Sans TC', sans-serif;
+            background-color: #050814;
+            user-select: none;
+        }
+        #canvas-container {
+            width: 100%;
+            height: 100%;
+            position: absolute;
+            top: 0;
+            left: 0;
+            z-index: 1;
+        }
+        /* 準心 */
+        #crosshair {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 8px;
+            height: 8px;
+            background-color: rgba(255, 240, 200, 0.9);
+            border: 2px solid rgba(0, 0, 0, 0.6);
+            border-radius: 50%;
+            transform: translate(-50%, -50%);
+            z-index: 10;
+            pointer-events: none;
+            transition: transform 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+        }
+        #crosshair.active {
+            transform: translate(-50%, -50%) scale(1.7);
+            background-color: #fbbf24;
+            box-shadow: 0 0 14px #fbbf24;
+        }
+        /* 毛玻璃面板 */
+        .glass {
+            background: rgba(8, 12, 28, 0.82);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6);
+        }
+        /* 受傷紅閃特效 */
+        #damage-flash {
+            position: fixed;
+            inset: 0;
+            background: radial-gradient(circle, rgba(220, 38, 38, 0) 35%, rgba(220, 38, 38, 0.65) 100%);
+            pointer-events: none;
+            opacity: 0;
+            z-index: 35;
+            transition: opacity 0.2s ease;
+        }
+        #damage-flash.show { opacity: 1; }
+        /* 符文指示燈 */
+        .rune-dot { transition: all 0.35s ease; }
+        .rune-earth.on { background-color: #eab308; box-shadow: 0 0 12px #eab308; border-color: #fef08a; }
+        .rune-fire.on  { background-color: #ef4444; box-shadow: 0 0 12px #ef4444; border-color: #fecaca; }
+        .rune-wind.on  { background-color: #06b6d4; box-shadow: 0 0 12px #06b6d4; border-color: #cffafe; }
+        .rune-water.on { background-color: #3b82f6; box-shadow: 0 0 12px #3b82f6; border-color: #bfdbfe; }
+    </style>
+</head>
+<body>
+
+    <div id="canvas-container"></div>
+    <div id="crosshair" class="hidden"></div>
+    <div id="damage-flash"></div>
+
+    <!-- 開始 / 暫停畫面 -->
+    <div id="overlay" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-sm text-white p-6">
+        <div class="glass max-w-lg w-full rounded-3xl p-8 text-center border border-amber-500/25">
+            <div class="inline-block px-3.5 py-1 mb-3 text-xs font-bold tracking-widest text-amber-300 bg-amber-950/80 rounded-full border border-amber-500/40">
+                NIGHT TRIAL・高難度禁忌試煉
+            </div>
+            <h1 class="text-4xl font-black mb-2 tracking-wide text-transparent bg-clip-text bg-gradient-to-r from-amber-200 via-orange-300 to-cyan-300">
+                晨光村落：夜幕禁忌版
+            </h1>
+            <p class="text-slate-300 text-sm mb-6 leading-relaxed">
+                夜幕吞噬了村莊，星輝水晶被雙重封印鎖在北邊祭壇。<br>
+                提著你的燈火，避開<strong class="text-red-400">魔眼、光刃擺錘與能量閘門</strong>，跨越<strong class="text-cyan-300">崩塌浮空木樁</strong>，依序啟動四座符文並解開密碼石門！
+            </p>
+            <div class="grid grid-cols-2 gap-2.5 text-xs text-left bg-slate-900/80 p-4 rounded-2xl mb-6 border border-slate-700/80">
+                <div class="flex items-center space-x-2"><span class="px-2 py-0.5 bg-slate-800 rounded text-amber-300 font-bold">WASD</span><span>移動</span></div>
+                <div class="flex items-center space-x-2"><span class="px-2 py-0.5 bg-slate-800 rounded text-amber-300 font-bold">Shift</span><span>衝刺（耗體力）</span></div>
+                <div class="flex items-center space-x-2"><span class="px-2 py-0.5 bg-slate-800 rounded text-amber-300 font-bold">Space</span><span>跳躍</span></div>
+                <div class="flex items-center space-x-2"><span class="px-2 py-0.5 bg-slate-800 rounded text-amber-300 font-bold">E</span><span>對話 / 啟動 / 轉盤</span></div>
+            </div>
+            <button id="start-btn" class="w-full py-3.5 bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 text-slate-950 font-black text-lg rounded-2xl shadow-lg transform transition hover:-translate-y-0.5 cursor-pointer">
+                點亮提燈・進入夜幕
+            </button>
+            <p class="text-xs text-slate-400 mt-4">滑鼠移動旋轉視角・按 ESC 鍵暫停</p>
+        </div>
+    </div>
+
+    <!-- 左上角 HUD：生命值、體力條、符文與密碼進度 -->
+    <div id="hud-left" class="fixed top-4 left-4 z-20 hidden flex flex-col space-y-2.5 pointer-events-none">
+        <div class="glass px-4 py-2.5 rounded-2xl flex items-center space-x-4">
+            <div id="hearts-container" class="flex items-center space-x-1 text-lg">❤️❤️❤️</div>
+            <div class="w-32">
+                <div class="flex justify-between text-[10px] text-slate-300 mb-0.5 font-bold">
+                    <span>體力</span>
+                    <span id="stamina-text">100%</span>
+                </div>
+                <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden border border-slate-700">
+                    <div id="stamina-bar" class="h-full bg-gradient-to-r from-amber-400 to-yellow-300 transition-all duration-75" style="width: 100%"></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="glass px-4 py-2 rounded-2xl flex items-center space-x-3 w-max">
+            <span class="text-xs text-slate-300 font-bold">符文 <span id="rune-count" class="text-amber-300">0/4</span></span>
+            <div class="flex items-center space-x-1.5">
+                <div id="dot-earth" class="rune-dot rune-earth w-3.5 h-3.5 rounded-full bg-slate-700 border border-slate-500" title="土"></div>
+                <div id="dot-fire"  class="rune-dot rune-fire  w-3.5 h-3.5 rounded-full bg-slate-700 border border-slate-500" title="火"></div>
+                <div id="dot-wind"  class="rune-dot rune-wind  w-3.5 h-3.5 rounded-full bg-slate-700 border border-slate-500" title="風"></div>
+                <div id="dot-water" class="rune-dot rune-water w-3.5 h-3.5 rounded-full bg-slate-700 border border-slate-500" title="水"></div>
+            </div>
+            <span class="text-slate-600">|</span>
+            <span id="door-status" class="text-xs font-bold text-slate-300">石門：<span class="text-red-400">鎖定中</span></span>
+        </div>
+    </div>
+
+    <!-- 右上角 HUD：謎語方向提示、計時器與工具按鈕 -->
+    <div id="hud-right" class="fixed top-4 right-4 z-30 flex flex-col items-end space-y-2">
+        <div class="flex items-center space-x-2">
+            <div id="timer-box" class="glass px-3.5 py-2 rounded-xl text-amber-300 text-xs font-black tracking-wider hidden">
+                ⏱ 00:00
+            </div>
+            <button id="mute-btn" class="glass px-3 py-2 rounded-xl text-white text-xs font-bold hover:bg-slate-700/80 transition cursor-pointer">
+                🔊 音效：開
+            </button>
+            <button id="restart-btn" class="glass px-3 py-2 rounded-xl text-amber-300 text-xs font-bold hover:bg-slate-700/80 transition cursor-pointer">
+                ↺ 重置
+            </button>
+        </div>
+        <div id="hint-box" class="glass px-4 py-2 rounded-xl text-xs text-amber-100/90 max-w-xs text-right hidden pointer-events-none">
+            <span id="quest-text">任務：與中央噴泉旁的村民交談，解讀夜幕謎語</span>
+        </div>
+    </div>
+
+    <!-- 中央互動提示 -->
+    <div id="interact-prompt" class="fixed top-[58%] left-1/2 -translate-x-1/2 z-20 hidden pointer-events-none">
+        <div class="glass px-5 py-2 rounded-full text-white text-sm font-medium flex items-center space-x-2 border-amber-400/60">
+            <span class="px-2 py-0.5 bg-amber-400 text-slate-950 font-black rounded text-xs">E</span>
+            <span id="interact-label">互動</span>
+        </div>
+    </div>
+
+    <!-- 對話視窗 -->
+    <div id="dialogue-box" class="fixed bottom-6 left-1/2 -translate-x-1/2 w-[92%] max-w-2xl z-40 hidden">
+        <div class="glass rounded-3xl p-6 text-white border border-amber-400/35">
+            <div class="flex items-center justify-between mb-2">
+                <span id="npc-name" class="text-lg font-bold text-amber-300">NPC 名稱</span>
+                <span class="text-xs text-slate-400">數字鍵 / 點擊選項 / E 繼續</span>
+            </div>
+            <p id="npc-text" class="text-slate-100 text-base leading-relaxed mb-4 min-h-[3.2rem]"></p>
+            <div id="dialogue-choices" class="flex flex-col space-y-2"></div>
+        </div>
+    </div>
+
+    <!-- 通知訊息 -->
+    <div id="toast" class="fixed top-24 left-1/2 -translate-x-1/2 z-40 hidden pointer-events-none">
+        <div id="toast-box" class="glass px-6 py-3 rounded-2xl border-l-4 border-amber-400 text-white text-sm font-bold shadow-2xl">
+            <span id="toast-text"></span>
+        </div>
+    </div>
+
+    <!-- 通關畫面 -->
+    <div id="victory-overlay" class="fixed inset-0 z-50 hidden flex items-center justify-center bg-slate-950/85 backdrop-blur-md text-white p-6">
+        <div class="glass max-w-md w-full rounded-3xl p-8 text-center border border-cyan-400/40">
+            <div class="text-5xl mb-3">💎</div>
+            <h2 class="text-3xl font-black text-transparent bg-clip-text bg-gradient-to-r from-cyan-300 to-amber-300 mb-2">
+                夜幕破曉・試煉完成！
+            </h2>
+            <p class="text-slate-300 text-sm mb-5">你成功突破四大禁忌試煉並解開雙重封印，奪回了「星輝水晶」！</p>
+            <div class="grid grid-cols-2 gap-3 mb-6">
+                <div class="bg-slate-900/80 rounded-2xl p-3 border border-slate-700">
+                    <div class="text-xs text-slate-400 mb-1">通關時間</div>
+                    <div id="clear-time" class="text-xl font-black text-amber-300">00:00</div>
+                </div>
+                <div class="bg-slate-900/80 rounded-2xl p-3 border border-slate-700">
+                    <div class="text-xs text-slate-400 mb-1">剩餘生命</div>
+                    <div id="clear-hearts" class="text-xl">❤️❤️❤️</div>
+                </div>
+            </div>
+            <button id="play-again-btn" class="w-full py-3.5 bg-gradient-to-r from-cyan-400 to-amber-400 text-slate-950 font-black text-lg rounded-2xl cursor-pointer hover:opacity-90 transition">
+                重新挑戰
+            </button>
+        </div>
+    </div>
+
+    <!-- 失敗畫面 -->
+    <div id="gameover-overlay" class="fixed inset-0 z-50 hidden flex items-center justify-center bg-red-950/85 backdrop-blur-md text-white p-6">
+        <div class="glass max-w-md w-full rounded-3xl p-8 text-center border border-red-500/40">
+            <div class="text-5xl mb-3">🕯️</div>
+            <h2 class="text-3xl font-black text-red-400 mb-2">燈火熄滅了</h2>
+            <p class="text-slate-300 text-sm mb-6">你在夜幕試煉中耗盡了生命值，古老封印依然籠罩著村落。</p>
+            <button id="retry-btn" class="w-full py-3.5 bg-gradient-to-r from-red-500 to-orange-500 text-white font-black text-lg rounded-2xl cursor-pointer hover:opacity-90 transition">
+                再次點亮提燈
+            </button>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * Web Audio 程式化音效系統
+         */
+        class SoundFX {
+            constructor() {
+                this.ctx = null;
+                this.muted = false;
+                this.lastStep = 0;
+                this.lastHum = 0;
+            }
+            init() {
+                if (!this.ctx) {
+                    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                    this.ctx = new AudioCtx();
+                }
+                if (this.ctx.state === 'suspended') this.ctx.resume();
+            }
+            toggleMute() {
+                this.muted = !this.muted;
+                return this.muted;
+            }
+            tone(freq, type, duration, vol = 0.12, endFreq = null) {
+                if (this.muted || !this.ctx) return;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = type;
+                osc.frequency.setValueAtTime(freq, this.ctx.currentTime);
+                if (endFreq) osc.frequency.exponentialRampToValueAtTime(endFreq, this.ctx.currentTime + duration);
+                gain.gain.setValueAtTime(vol, this.ctx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + duration);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start();
+                osc.stop(this.ctx.currentTime + duration);
+            }
+            step(sprinting) {
+                const now = performance.now();
+                const interval = sprinting ? 260 : 400;
+                if (now - this.lastStep > interval) {
+                    this.lastStep = now;
+                    this.tone(90 + Math.random() * 25, 'triangle', 0.06, 0.06, 45);
+                }
+            }
+            guardHum(dist) {
+                const now = performance.now();
+                if (dist < 10 && now - this.lastHum > 650) {
+                    this.lastHum = now;
+                    const vol = Math.max(0.02, (1 - dist / 10) * 0.08);
+                    this.tone(75, 'sawtooth', 0.35, vol, 68);
+                }
+            }
+            jump() { this.tone(170, 'sine', 0.16, 0.1, 410); }
+            dial() { this.tone(520, 'square', 0.05, 0.06, 680); }
+            runeSuccess(step) {
+                const base = [293.6, 392.0, 493.8, 587.3][step] || 440;
+                this.tone(base, 'triangle', 0.25, 0.13);
+                setTimeout(() => this.tone(base * 1.5, 'sine', 0.35, 0.12), 110);
+            }
+            hurt() {
+                this.tone(140, 'sawtooth', 0.35, 0.18, 65);
+                setTimeout(() => this.tone(100, 'square', 0.35, 0.14, 50), 100);
+            }
+            shieldBreak() {
+                [261.6, 329.6, 392.0, 523.2, 659.2, 784.0].forEach((f, i) => {
+                    setTimeout(() => this.tone(f, 'triangle', 0.65, 0.14), i * 85);
+                });
+            }
+            victory() {
+                [392, 493.8, 587.3, 784, 987.7, 1174.6].forEach((f, i) => {
+                    setTimeout(() => this.tone(f, 'sine', 0.8, 0.14), i * 120);
+                });
+            }
+        }
+        const sfx = new SoundFX();
+
+        /**
+         * 全域狀態與物理參數
+         */
+        let scene, camera, renderer, lanternLight;
+        const clock = new THREE.Clock();
+
+        const player = {
+            pos: new THREE.Vector3(0, 1.7, 10),
+            eyeHeight: 1.7,
+            radius: 0.5,
+            walkSpeed: 6.2,
+            sprintSpeed: 10.0,
+            stamina: 100,
+            hearts: 3,
+            invulnTimer: 0,
+            velY: 0,
+            gravity: -24.0,
+            jumpForce: 9.6,
+            onGround: true,
+            yaw: 0,
+            pitch: 0
+        };
+
+        const keys = {};
+        let isLocked = false;
+        let inDialogue = false;
+        let gameStarted = false;
+        let gameOver = false;
+        let startTime = 0;
+        let currentTarget = null;
+
+        // 靜態碰撞盒
+        const boxes = [];
+        // 動態崩塌木樁陣列
+        const fadingPlatforms = [];
+        // 巡邏魔眼
+        let patrolEye = null;
+        // 擺錘光刃陣列
+        const pendulums = [];
+        // 旋轉能量閘門
+        let towerGate = null;
+
+        // 符文與密碼狀態
+        const CORRECT_ORDER = ['earth', 'fire', 'wind', 'water'];
+        let activatedRunes = [];
+        const CORRECT_CODE = [3, 7, 5];
+        const dialValues = [0, 0, 0];
+        const dialMeshes = [];
+        let codeUnlocked = false;
+        let shieldBroken = false;
+
+        // 互動參考
+        const npcs = [];
+        const runes = {};
+        let shieldMesh = null;
+        let crystalMesh = null;
+        let crystalLight = null;
+        let doorMesh = null;
+        let burstParticles = null;
+
+        // UI 元素
+        const overlay = document.getElementById('overlay');
+        const crosshair = document.getElementById('crosshair');
+        const damageFlash = document.getElementById('damage-flash');
+        const hudLeft = document.getElementById('hud-left');
+        const heartsEl = document.getElementById('hearts-container');
+        const staminaBar = document.getElementById('stamina-bar');
+        const staminaText = document.getElementById('stamina-text');
+        const runeCountEl = document.getElementById('rune-count');
+        const doorStatusEl = document.getElementById('door-status');
+        const timerBox = document.getElementById('timer-box');
+        const hintBox = document.getElementById('hint-box');
+        const questText = document.getElementById('quest-text');
+        const interactPrompt = document.getElementById('interact-prompt');
+        const interactLabel = document.getElementById('interact-label');
+        const dialogueBox = document.getElementById('dialogue-box');
+        const npcNameEl = document.getElementById('npc-name');
+        const npcTextEl = document.getElementById('npc-text');
+        const dialogueChoicesEl = document.getElementById('dialogue-choices');
+        const toast = document.getElementById('toast');
+        const toastBox = document.getElementById('toast-box');
+        const toastText = document.getElementById('toast-text');
+
+        /**
+         * NPC 對話資料
+         */
+        const dialogueData = {
+            elder: {
+                name: '村長・陳伯伯',
+                nodes: {
+                    start: {
+                        text: '夜幕降臨，村裡的燈火全滅了……聽好了，古老歌謠記載著四座符文的覺醒順序：',
+                        choices: [
+                            { text: '1. 請告訴我那首歌謠。', next: 'clue' },
+                            { text: '2. 我這就去探索。', action: 'close' }
+                        ]
+                    },
+                    clue: {
+                        text: '「地脈沉睡，烈焰緊隨，微風破霧，星辰壓軸。」順序一旦弄錯，封印便會懲罰入侵者並重置一切！',
+                        choices: [
+                            { text: '1. 土 → 火 → 風 → 水，我記住了！', action: 'close' }
+                        ]
+                    }
+                }
+            },
+            watchman: {
+                name: '守夜人・阿強',
+                nodes: {
+                    start: {
+                        text: '噓！小聲點！西邊灌木迷宮裡有一隻紅色的「巡邏魔眼」，被它的紅光掃到會扣生命並被彈回入口！',
+                        choices: [
+                            { text: '1. 迷宮裡有什麼線索？', next: 'clue' },
+                            { text: '2. 我會小心避開的。', action: 'close' }
+                        ]
+                    },
+                    clue: {
+                        text: '迷宮深處除了黃土符文，還刻著石門密碼的第一位數字。另外，南邊通道的赤紅擺錘最近也開始狂暴擺動了，祝你好運。',
+                        choices: [
+                            { text: '1. 謝謝提醒，我去看看！', action: 'close' }
+                        ]
+                    }
+                }
+            },
+            astrologer: {
+                name: '占星師・小芸',
+                nodes: {
+                    start: {
+                        text: '北邊祭壇的藍色護盾比以往更強了，它需要「雙重解除」：依序啟動四色符文，並且解開石門上的三位數密碼轉盤。',
+                        choices: [
+                            { text: '1. 密碼藏在哪裡？', next: 'clue' },
+                            { text: '2. 了解，謝謝你。', action: 'close' }
+                        ]
+                    },
+                    clue: {
+                        text: '西、南、東三大試煉區的石碑上都刻有發光數字，依「西・南・東」排列就是密碼。至於最後的水符文，就藏在中央噴泉上方的試煉之塔頂端！',
+                        choices: [
+                            { text: '1. 我會找齊數字與符文的！', action: 'close' }
+                        ]
+                    }
+                }
+            }
+        };
+
+        /**
+         * 輔助函數：建立發光數字貼圖
+         */
+        function makeDigitTexture(num, color = '#fbbf24', bg = '#1e293b') {
+            const canvas = document.createElement('canvas');
+            canvas.width = 128; canvas.height = 128;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = bg;
+            ctx.fillRect(0, 0, 128, 128);
+            ctx.strokeStyle = color;
+            ctx.lineWidth = 8;
+            ctx.strokeRect(6, 6, 116, 116);
+            ctx.fillStyle = color;
+            ctx.font = 'bold 82px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(String(num), 64, 68);
+            return new THREE.CanvasTexture(canvas);
+        }
+
+        function addBox(x, y, z, w, h, d, color, opts = {}) {
+            const mesh = new THREE.Mesh(
+                new THREE.BoxGeometry(w, h, d),
+                new THREE.MeshStandardMaterial({ color, roughness: 0.85, ...opts })
+            );
+            mesh.position.set(x, y, z);
+            mesh.castShadow = true;
+            mesh.receiveShadow = true;
+            scene.add(mesh);
+            const box = {
+                minX: x - w / 2, maxX: x + w / 2,
+                minY: y - h / 2, maxY: y + h / 2,
+                minZ: z - d / 2, maxZ: z + d / 2,
+                active: true, mesh
+            };
+            boxes.push(box);
+            return box;
+        }
+
+        /**
+         * 初始化 Three.js 夜幕場景與隨身提燈
+         */
+        function init() {
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x060b1c);
+            scene.fog = new THREE.FogExp2(0x080f26, 0.048);
+
+            camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.1, 140);
+            scene.add(camera);
+
+            // 玩家隨身暖黃色提燈 PointLight（隨視角移動）
+            lanternLight = new THREE.PointLight(0xffb74d, 2.2, 13.5, 1.5);
+            lanternLight.position.set(0.35, -0.25, -0.4);
+            camera.add(lanternLight);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            document.getElementById('canvas-container').appendChild(renderer.domElement);
+
+            // 微弱月光
+            scene.add(new THREE.HemisphereLight(0x1e3a5f, 0x0a0f1c, 0.45));
+            const moon = new THREE.DirectionalLight(0x64748b, 0.5);
+            moon.position.set(-20, 40, -25);
+            scene.add(moon);
+
+            buildWorld();
+            buildNPCs();
+            buildEvents();
+
+            window.addEventListener('resize', () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            });
+
+            animate();
+        }
+
+        /**
+         * 建置四大試煉與祭壇
+         */
+        function buildWorld() {
+            // 深色夜幕草地
+            const ground = new THREE.Mesh(
+                new THREE.PlaneGeometry(140, 140),
+                new THREE.MeshStandardMaterial({ color: 0x162b21, roughness: 0.95 })
+            );
+            ground.rotation.x = -Math.PI / 2;
+            ground.receiveShadow = true;
+            scene.add(ground);
+
+            // 外圍石牆
+            addBox(0, 2, -34, 70, 4, 1.5, 0x2a2f3d);
+            addBox(0, 2, 34, 70, 4, 1.5, 0x2a2f3d);
+            addBox(-34, 2, 0, 1.5, 4, 70, 0x2a2f3d);
+            addBox(34, 2, 0, 1.5, 4, 70, 0x2a2f3d);
+
+            // 中央廣場與熄滅的噴泉
+            const plaza = new THREE.Mesh(
+                new THREE.CylinderGeometry(7.2, 7.5, 0.08, 32),
+                new THREE.MeshStandardMaterial({ color: 0x3b4252, roughness: 0.9 })
+            );
+            plaza.position.y = 0.02;
+            plaza.receiveShadow = true;
+            scene.add(plaza);
+            addBox(0, 0.45, 0, 3.6, 0.9, 3.6, 0x4c566a);
+            addBox(0, 1.35, 0, 0.85, 1.9, 0.85, 0x4c566a);
+
+            // 1. 西邊【暗影灌木迷宮】(土符文 + 巡邏魔眼 + 數字 3)
+            buildMazeWest();
+            // 2. 南邊【隱密木箱陣與擺錘通道】(火符文 + 擺錘光刃 + 數字 7)
+            buildPendulumSouth();
+            // 3. 東邊【崩塌浮空木樁陣】(風符文 + 閃爍消失木樁 + 數字 5)
+            buildFadingParkourEast();
+            // 4. 中央上方【試煉之塔】(水符文 + 旋轉能量閘門)
+            buildCenterTower();
+            // 5. 北邊【雙重封印祭壇】(密碼石門 3-7-5 + 能量護盾 + 星輝水晶)
+            buildAltarNorth();
+        }
+
+        function buildMazeWest() {
+            const h = 3.4, y = 1.7, c = 0x153528;
+            addBox(-22, y, -8, 16, h, 1, c);
+            addBox(-22, y, 8, 16, h, 1, c);
+            addBox(-30, y, 0, 1, h, 17, c);
+            // 入口
+            addBox(-14, y, -4.8, 1, h, 7, c);
+            addBox(-14, y, 4.8, 1, h, 7, c);
+            // 複雜隔牆
+            addBox(-17.5, y, 1.5, 1, h, 7, c);
+            addBox(-21, y, -2.5, 1, h, 8.5, c);
+            addBox(-24.5, y, 2.2, 1, h, 8.5, c);
+            addBox(-27, y, -3.5, 4, h, 1, c);
+
+            // 土符文 + 隱藏數字刻印「3」
+            createRune('earth', '黃土符文', -27.5, 0, -6.0, 0xeab308, 3);
+
+            // 紅色巡邏魔眼
+            const eyeGroup = new THREE.Group();
+            eyeGroup.position.set(-19, 1.4, 4);
+            const orb = new THREE.Mesh(
+                new THREE.SphereGeometry(0.45, 16, 16),
+                new THREE.MeshBasicMaterial({ color: 0xff2222 })
+            );
+            eyeGroup.add(orb);
+            const ring = new THREE.Mesh(
+                new THREE.RingGeometry(1.4, 1.7, 24),
+                new THREE.MeshBasicMaterial({ color: 0xff0000, side: THREE.DoubleSide, transparent: true, opacity: 0.7 })
+            );
+            ring.rotation.x = -Math.PI / 2;
+            ring.position.y = -1.32;
+            eyeGroup.add(ring);
+            const eyeLight = new THREE.PointLight(0xff2222, 1.8, 8);
+            eyeGroup.add(eyeLight);
+            scene.add(eyeGroup);
+            patrolEye = { group: eyeGroup, dir: 1 };
+        }
+
+        function buildPendulumSouth() {
+            // 狹窄石柱通道 (Z: 12 ~ 24)
+            addBox(-3.6, 1.8, 18, 1.2, 3.6, 12, 0x374151);
+            addBox(3.6, 1.8, 18, 1.2, 3.6, 12, 0x374151);
+
+            // 兩具高速擺動的赤紅光刃擺錘
+            [15.5, 20.5].forEach((z, idx) => {
+                const pivot = new THREE.Group();
+                pivot.position.set(0, 5.2, z);
+                const rod = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.08, 0.08, 4.0, 8),
+                    new THREE.MeshStandardMaterial({ color: 0x475569 })
+                );
+                rod.position.y = -2.0;
+                pivot.add(rod);
+                const blade = new THREE.Mesh(
+                    new THREE.BoxGeometry(1.6, 1.1, 0.25),
+                    new THREE.MeshBasicMaterial({ color: 0xef4444 })
+                );
+                blade.position.y = -4.0;
+                pivot.add(blade);
+                const bLight = new THREE.PointLight(0xef4444, 1.5, 6);
+                bLight.position.y = -4.0;
+                pivot.add(bLight);
+                scene.add(pivot);
+                pendulums.push({ pivot, blade, z, speed: idx === 0 ? 2.4 : -2.9, phase: idx * 1.4 });
+            });
+
+            // 通道後的高低木箱堆
+            addBox(-1.6, 0.6, 26, 2.0, 1.2, 2.0, 0x78350f);
+            addBox(1.2, 1.15, 28, 2.0, 2.3, 2.0, 0x92400e);
+            addBox(-1.2, 1.7, 30, 2.6, 3.4, 2.6, 0x451a03);
+
+            // 火符文 + 隱藏數字刻印「7」
+            createRune('fire', '赤火符文', -1.2, 3.4, 30, 0xef4444, 7);
+        }
+
+        function buildFadingParkourEast() {
+            // 起始實心平台
+            addBox(12.5, 0.6, 0, 2.6, 1.2, 2.6, 0x475569);
+
+            // 浮空木樁（標記 fading: true 的會週期性閃爍消失 2 秒）
+            const specs = [
+                { x: 16, y: 1.5, z: 0.5, fading: false },
+                { x: 19.5, y: 2.3, z: -1.0, fading: true, phase: 0 },
+                { x: 23, y: 3.1, z: 1.2, fading: true, phase: 2.2 },
+                { x: 26, y: 3.9, z: -1.5, fading: false },
+                { x: 28.5, y: 4.7, z: -4.8, fading: true, phase: 1.1 }
+            ];
+            specs.forEach(s => {
+                const box = addBox(s.x, s.y, s.z, 2.0, 0.6, 2.0, s.fading ? 0x0e7490 : 0x5b4636, {
+                    transparent: s.fading,
+                    opacity: 1
+                });
+                if (s.fading) fadingPlatforms.push({ box, phase: s.phase });
+            });
+
+            // 終點高台
+            addBox(28.5, 5.2, -9.5, 4.8, 0.8, 4.8, 0x334155);
+            // 風符文 + 隱藏數字刻印「5」
+            createRune('wind', '青風符文', 28.5, 5.6, -9.5, 0x06b6d4, 5);
+        }
+
+        function buildCenterTower() {
+            // 螺旋跳台（圍繞噴泉後方往上盤旋）
+            const steps = [
+                [0, 1.2, -3.5], [3.2, 2.3, -2.5], [3.5, 3.4, 1.2],
+                [0.5, 4.5, 3.5], [-3.2, 5.6, 2.0], [-3.2, 6.7, -2.0]
+            ];
+            steps.forEach(([x, y, z]) => addBox(x, y, z, 2.0, 0.5, 2.0, 0x3b4252));
+
+            // 頂端守衛高台
+            addBox(0, 7.6, 0, 5.2, 0.7, 5.2, 0x1e293b);
+
+            // 旋轉藍色能量閘門
+            const gateGroup = new THREE.Group();
+            gateGroup.position.set(0, 8.9, 0);
+            const bar = new THREE.Mesh(
+                new THREE.BoxGeometry(5.0, 0.4, 0.35),
+                new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
+            );
+            gateGroup.add(bar);
+            const gLight = new THREE.PointLight(0x38bdf8, 1.6, 8);
+            gateGroup.add(gLight);
+            scene.add(gateGroup);
+            towerGate = { group: gateGroup, bar };
+
+            // 水符文（藍色，無數字）
+            createRune('water', '藍水符文', 0, 7.95, -1.6, 0x3b82f6, null);
+        }
+
+        function buildAltarNorth() {
+            // 高台基座
+            addBox(0, 1.2, -23, 10, 2.4, 8, 0x334155);
+            // 跳躍石階
+            addBox(0, 0.5, -16.8, 2.6, 1.0, 1.4, 0x475569);
+            addBox(0, 1.2, -18.2, 2.6, 1.4, 1.4, 0x475569);
+
+            // 密碼石門（位於石階前，未解開密碼前阻擋）
+            const doorBox = addBox(0, 2.2, -15.2, 5.0, 4.4, 0.6, 0x1e293b, { emissive: 0x0f172a });
+            doorMesh = doorBox;
+
+            // 3 個可按 E 切換 0~9 的密碼轉盤
+            for (let i = 0; i < 3; i++) {
+                const tex = makeDigitTexture(0, '#38bdf8', '#0f172a');
+                const mat = new THREE.MeshBasicMaterial({ map: tex });
+                const dial = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.9, 0.25), mat);
+                dial.position.set(-1.3 + i * 1.3, 1.7, -14.75);
+                scene.add(dial);
+                dialMeshes.push({ mesh: dial, index: i, mat });
+            }
+
+            // 星輝水晶
+            crystalMesh = new THREE.Mesh(
+                new THREE.OctahedronGeometry(0.7, 0),
+                new THREE.MeshStandardMaterial({
+                    color: 0x7dd3fc, emissive: 0x0284c7, emissiveIntensity: 1.0, roughness: 0.1
+                })
+            );
+            crystalMesh.position.set(0, 4.0, -23);
+            crystalLight = new THREE.PointLight(0x38bdf8, 1.8, 12);
+            crystalMesh.add(crystalLight);
+            scene.add(crystalMesh);
+
+            // 藍色能量護盾
+            shieldMesh = new THREE.Mesh(
+                new THREE.SphereGeometry(2.6, 24, 24),
+                new THREE.MeshStandardMaterial({
+                    color: 0x38bdf8, emissive: 0x0ea5e9, emissiveIntensity: 0.6,
+                    transparent: true, opacity: 0.35, depthWrite: false
+                })
+            );
+            shieldMesh.position.set(0, 4.0, -23);
+            scene.add(shieldMesh);
+        }
+
+        function createRune(id, label, x, y, z, color, digit) {
+            const g = new THREE.Group();
+            g.position.set(x, y, z);
+
+            const base = new THREE.Mesh(
+                new THREE.BoxGeometry(1.1, 2.0, 0.5),
+                new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.8 })
+            );
+            base.position.y = 1.0;
+            g.add(base);
+
+            // 隱藏數字刻印牌
+            if (digit !== null) {
+                const sign = new THREE.Mesh(
+                    new THREE.PlaneGeometry(0.7, 0.7),
+                    new THREE.MeshBasicMaterial({ map: makeDigitTexture(digit, '#' + color.toString(16).padStart(6, '0')) })
+                );
+                sign.position.set(0, 1.1, 0.27);
+                g.add(sign);
+                const signBack = sign.clone();
+                signBack.position.z = -0.27;
+                signBack.rotation.y = Math.PI;
+                g.add(signBack);
+            }
+
+            const coreMat = new THREE.MeshStandardMaterial({
+                color, emissive: color, emissiveIntensity: 0.35, roughness: 0.2
+            });
+            const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.38), coreMat);
+            core.position.y = 2.55;
+            g.add(core);
+
+            const light = new THREE.PointLight(color, 0.45, 7);
+            light.position.y = 2.55;
+            g.add(light);
+
+            scene.add(g);
+            runes[id] = { id, label, group: g, core, coreMat, light, active: false };
+        }
+
+        function buildNPCs() {
+            const list = [
+                { id: 'elder', name: '村長・陳伯伯', pos: [-2.8, 0, 3.6], color: 0x475569 },
+                { id: 'watchman', name: '守夜人・阿強', pos: [-11.5, 0, 1.8], color: 0x7c2d12 },
+                { id: 'astrologer', name: '占星師・小芸', pos: [-3.8, 0, -13.2], color: 0x3730a3 }
+            ];
+            list.forEach((c, idx) => {
+                const g = new THREE.Group();
+                g.position.set(...c.pos);
+                const body = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.45, 1.35, 12), new THREE.MeshStandardMaterial({ color: c.color }));
+                body.position.y = 0.68; g.add(body);
+                const head = new THREE.Mesh(new THREE.SphereGeometry(0.28, 16, 16), new THREE.MeshStandardMaterial({ color: 0xfcd5b5 }));
+                head.position.y = 1.62; g.add(head);
+                const mark = new THREE.Mesh(new THREE.OctahedronGeometry(0.14), new THREE.MeshBasicMaterial({ color: 0xfbbf24 }));
+                mark.position.y = 2.4; g.add(mark);
+                scene.add(g);
+                npcs.push({ id: c.id, name: c.name, mesh: g, mark, offset: idx * 1.4 });
+                boxes.push({ minX: c.pos[0] - 0.5, maxX: c.pos[0] + 0.5, minY: 0, maxY: 2.2, minZ: c.pos[2] - 0.5, maxZ: c.pos[2] + 0.5, active: true });
+            });
+        }
+
+        /**
+         * 事件監聽
+         */
+        function buildEvents() {
+            document.getElementById('start-btn').addEventListener('click', () => {
+                sfx.init();
+                if (!gameStarted) {
+                    gameStarted = true;
+                    startTime = performance.now();
+                }
+                document.body.requestPointerLock();
+            });
+            document.getElementById('mute-btn').addEventListener('click', (e) => {
+                sfx.init();
+                e.target.textContent = sfx.toggleMute() ? '🔇 音效：關' : '🔊 音效：開';
+            });
+            ['restart-btn', 'play-again-btn', 'retry-btn'].forEach(id => {
+                document.getElementById(id).addEventListener('click', () => location.reload());
+            });
+
+            document.addEventListener('pointerlockchange', () => {
+                isLocked = (document.pointerLockElement === document.body);
+                if (isLocked) {
+                    overlay.classList.add('hidden');
+                    crosshair.classList.remove('hidden');
+                    hudLeft.classList.remove('hidden');
+                    timerBox.classList.remove('hidden');
+                    hintBox.classList.remove('hidden');
+                } else if (!inDialogue && !gameOver) {
+                    overlay.classList.remove('hidden');
+                    crosshair.classList.add('hidden');
+                }
+            });
+
+            document.addEventListener('mousemove', (e) => {
+                if (!isLocked || inDialogue || gameOver) return;
+                player.yaw -= e.movementX * 0.0022;
+                player.pitch -= e.movementY * 0.0022;
+                player.pitch = Math.max(-Math.PI / 2.2, Math.min(Math.PI / 2.2, player.pitch));
+            });
+
+            document.addEventListener('keydown', (e) => {
+                keys[e.code] = true;
+                if (inDialogue) {
+                    if (e.code === 'Digit1') triggerChoice(0);
+                    if (e.code === 'Digit2') triggerChoice(1);
+                    if (e.code === 'KeyE' || e.code === 'Space') triggerChoice(0);
+                    if (e.code === 'Escape') closeDialogue();
+                    return;
+                }
+                if (e.code === 'Space' && isLocked && player.onGround) {
+                    player.velY = player.jumpForce;
+                    player.onGround = false;
+                    sfx.jump();
+                }
+                if (e.code === 'KeyE' && isLocked && currentTarget) {
+                    handleInteract(currentTarget);
+                }
+            });
+            document.addEventListener('keyup', (e) => keys[e.code] = false);
+        }
+
+        function handleInteract(t) {
+            if (t.type === 'npc') openDialogue(t.id);
+            else if (t.type === 'rune') activateRune(t.id);
+            else if (t.type === 'dial') rotateDial(t.index);
+            else if (t.type === 'crystal') {
+                if (!shieldBroken) {
+                    sfx.hurt();
+                    showToast('能量護盾依然存在！需啟動四色符文並開啟密碼石門。', 'border-cyan-400');
+                } else {
+                    triggerVictory();
+                }
+            }
+        }
+
+        function rotateDial(idx) {
+            if (codeUnlocked) return;
+            dialValues[idx] = (dialValues[idx] + 1) % 10;
+            const d = dialMeshes[idx];
+            d.mat.map.dispose();
+            d.mat.map = makeDigitTexture(dialValues[idx], '#38bdf8', '#0f172a');
+            sfx.dial();
+
+            if (dialValues[0] === CORRECT_CODE[0] && dialValues[1] === CORRECT_CODE[1] && dialValues[2] === CORRECT_CODE[2]) {
+                codeUnlocked = true;
+                doorMesh.active = false;
+                doorMesh.mesh.visible = false;
+                doorStatusEl.innerHTML = '石門：<span class="text-emerald-400">已開啟</span>';
+                sfx.shieldBreak();
+                showToast('🔓 密碼正確！祭壇石門已開啟！', 'border-emerald-400');
+                checkShieldBreak();
+            }
+        }
+
+        function activateRune(id) {
+            const rune = runes[id];
+            if (rune.active) return;
+
+            const expected = CORRECT_ORDER[activatedRunes.length];
+            if (id === expected) {
+                rune.active = true;
+                rune.coreMat.emissiveIntensity = 2.0;
+                rune.light.intensity = 2.4;
+                activatedRunes.push(id);
+                document.getElementById(`dot-${id}`).classList.add('on');
+                runeCountEl.textContent = `${activatedRunes.length}/4`;
+                sfx.runeSuccess(activatedRunes.length - 1);
+                showToast(`⚡ 已啟動【${rune.label}】(${activatedRunes.length}/4)`, 'border-amber-400');
+                checkShieldBreak();
+            } else {
+                resetRunes();
+                takeDamage('符文順序錯誤！所有符文已重置', new THREE.Vector3(0, 1.7, 10));
+            }
+        }
+
+        function resetRunes() {
+            activatedRunes = [];
+            runeCountEl.textContent = '0/4';
+            Object.values(runes).forEach(r => {
+                r.active = false;
+                r.coreMat.emissiveIntensity = 0.35;
+                r.light.intensity = 0.45;
+                document.getElementById(`dot-${r.id}`).classList.remove('on');
+            });
+        }
+
+        function checkShieldBreak() {
+            if (activatedRunes.length === 4 && codeUnlocked && !shieldBroken) {
+                shieldBroken = true;
+                scene.remove(shieldMesh);
+                shieldMesh = null;
+                crystalLight.intensity = 4.0;
+                crystalMesh.material.emissiveIntensity = 2.4;
+                sfx.shieldBreak();
+                questText.textContent = '雙重封印已破！前往北邊祭壇奪回「星輝水晶」';
+                showToast('✨ 護盾完全粉碎！快去取得星輝水晶！', 'border-cyan-400');
+            }
+        }
+
+        function takeDamage(msg, respawnPos) {
+            if (player.invulnTimer > 0 || gameOver) return;
+            player.hearts = Math.max(0, player.hearts - 1);
+            player.invulnTimer = 1.6;
+            sfx.hurt();
+
+            heartsEl.textContent = '❤️'.repeat(player.hearts) + '🖤'.repeat(3 - player.hearts);
+            damageFlash.classList.add('show');
+            setTimeout(() => damageFlash.classList.remove('show'), 250);
+
+            if (respawnPos) {
+                player.pos.copy(respawnPos);
+                player.velY = 0;
+            }
+            showToast(`⚠️ ${msg}`, 'border-red-500');
+
+            if (player.hearts <= 0) {
+                gameOver = true;
+                if (document.pointerLockElement === document.body) document.exitPointerLock();
+                document.getElementById('gameover-overlay').classList.remove('hidden');
+            }
+        }
+
+        function spawnBurst(pos) {
+            const count = 80;
+            const geo = new THREE.BufferGeometry();
+            const arr = new Float32Array(count * 3);
+            const vels = [];
+            for (let i = 0; i < count; i++) {
+                arr[i * 3] = pos.x; arr[i * 3 + 1] = pos.y; arr[i * 3 + 2] = pos.z;
+                vels.push(new THREE.Vector3((Math.random() - 0.5) * 10, Math.random() * 8, (Math.random() - 0.5) * 10));
+            }
+            geo.setAttribute('position', new THREE.BufferAttribute(arr, 3));
+            const pts = new THREE.Points(geo, new THREE.PointsMaterial({ color: 0x7dd3fc, size: 0.25 }));
+            scene.add(pts);
+            burstParticles = { pts, vels };
+        }
+
+        function triggerVictory() {
+            gameOver = true;
+            sfx.victory();
+            spawnBurst(crystalMesh.position);
+            if (document.pointerLockElement === document.body) document.exitPointerLock();
+            const sec = Math.floor((performance.now() - startTime) / 1000);
+            document.getElementById('clear-time').textContent = `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
+            document.getElementById('clear-hearts').textContent = '❤️'.repeat(player.hearts);
+            setTimeout(() => {
+                document.getElementById('victory-overlay').classList.remove('hidden');
+            }, 650);
+        }
+
+        function openDialogue(npcId) {
+            inDialogue = true;
+            interactPrompt.classList.add('hidden');
+            crosshair.classList.add('hidden');
+            if (document.pointerLockElement === document.body) document.exitPointerLock();
+            renderDialogue(npcId, 'start');
+            dialogueBox.classList.remove('hidden');
+        }
+        function renderDialogue(npcId, key) {
+            const npc = dialogueData[npcId];
+            const node = npc.nodes[key];
+            npcNameEl.textContent = npc.name;
+            npcTextEl.textContent = node.text;
+            dialogueChoicesEl.innerHTML = '';
+            node.choices.forEach(c => {
+                const btn = document.createElement('button');
+                btn.className = 'w-full text-left px-4 py-2.5 rounded-xl bg-slate-900/90 hover:bg-amber-500/25 border border-slate-700 hover:border-amber-400 text-slate-100 text-sm transition cursor-pointer';
+                btn.textContent = c.text;
+                btn.onclick = () => c.action === 'close' ? closeDialogue() : renderDialogue(npcId, c.next);
+                dialogueChoicesEl.appendChild(btn);
+            });
+        }
+        function triggerChoice(i) {
+            const btns = dialogueChoicesEl.querySelectorAll('button');
+            if (btns[i]) btns[i].click();
+        }
+        function closeDialogue() {
+            inDialogue = false;
+            dialogueBox.classList.add('hidden');
+            document.body.requestPointerLock();
+        }
+
+        let toastTimer = null;
+        function showToast(msg, borderClass = 'border-amber-400') {
+            toastText.textContent = msg;
+            toastBox.className = `glass px-6 py-3 rounded-2xl border-l-4 ${borderClass} text-white text-sm font-bold shadow-2xl`;
+            toast.classList.remove('hidden');
+            if (toastTimer) clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => toast.classList.add('hidden'), 3200);
+        }
+
+        /**
+         * 物理移動、衝刺與體力條
+         */
+        function updatePhysics(dt) {
+            if (!isLocked || inDialogue || gameOver) return;
+            if (player.invulnTimer > 0) player.invulnTimer -= dt;
+
+            const forward = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
+            const right = new THREE.Vector3(Math.cos(player.yaw), 0, -Math.sin(player.yaw));
+            const move = new THREE.Vector3();
+
+            if (keys['KeyW'] || keys['ArrowUp']) move.add(forward);
+            if (keys['KeyS'] || keys['ArrowDown']) move.sub(forward);
+            if (keys['KeyD'] || keys['ArrowRight']) move.add(right);
+            if (keys['KeyA'] || keys['ArrowLeft']) move.sub(right);
+
+            const moving = move.lengthSq() > 0;
+            const sprinting = moving && (keys['ShiftLeft'] || keys['ShiftRight']) && player.stamina > 2;
+            const speed = sprinting ? player.sprintSpeed : player.walkSpeed;
+
+            if (sprinting) player.stamina = Math.max(0, player.stamina - 32 * dt);
+            else player.stamina = Math.min(100, player.stamina + 20 * dt);
+            staminaBar.style.width = `${player.stamina}%`;
+            staminaText.textContent = `${Math.round(player.stamina)}%`;
+
+            if (moving) {
+                move.normalize();
+                const nx = player.pos.x + move.x * speed * dt;
+                const nz = player.pos.z + move.z * speed * dt;
+                const fy = player.pos.y - player.eyeHeight;
+                if (!hitsWall(nx, player.pos.z, fy)) player.pos.x = nx;
+                if (!hitsWall(player.pos.x, nz, fy)) player.pos.z = nz;
+                if (player.onGround) sfx.step(sprinting);
+            }
+
+            player.velY += player.gravity * dt;
+            let ny = player.pos.y + player.velY * dt;
+            const gh = getGroundHeight(player.pos.x, player.pos.z, player.pos.y - player.eyeHeight);
+            if (ny - player.eyeHeight <= gh) {
+                ny = gh + player.eyeHeight;
+                player.velY = 0;
+                player.onGround = true;
+            } else {
+                player.onGround = false;
+            }
+            player.pos.y = ny;
+
+            camera.position.copy(player.pos);
+            camera.rotation.order = 'YXZ';
+            camera.rotation.y = player.yaw;
+            camera.rotation.x = player.pitch;
+        }
+
+        function hitsWall(x, z, feetY) {
+            const r = player.radius;
+            for (const b of boxes) {
+                if (!b.active) continue;
+                if (x + r > b.minX && x - r < b.maxX && z + r > b.minZ && z - r < b.maxZ) {
+                    if (feetY < b.maxY - 0.35 && feetY + player.eyeHeight > b.minY) return true;
+                }
+            }
+            return false;
+        }
+
+        function getGroundHeight(x, z, feetY) {
+            let maxH = 0;
+            const r = player.radius * 0.85;
+            for (const b of boxes) {
+                if (!b.active) continue;
+                if (x + r > b.minX && x - r < b.maxX && z + r > b.minZ && z - r < b.maxZ) {
+                    if (feetY >= b.maxY - 0.48 && b.maxY > maxH) maxH = b.maxY;
+                }
+            }
+            return maxH;
+        }
+
+        function checkInteract() {
+            if (!isLocked || inDialogue || gameOver) {
+                interactPrompt.classList.add('hidden');
+                crosshair.classList.remove('active');
+                return;
+            }
+            let best = null, bestDist = 3.8;
+
+            npcs.forEach(n => {
+                const d = player.pos.distanceTo(n.mesh.position);
+                if (d < bestDist) { bestDist = d; best = { type: 'npc', id: n.id, label: `與 ${n.name} 對話` }; }
+            });
+            Object.values(runes).forEach(r => {
+                if (r.active) return;
+                const d = player.pos.distanceTo(r.group.position);
+                if (d < bestDist) { bestDist = d; best = { type: 'rune', id: r.id, label: `啟動【${r.label}】` }; }
+            });
+            if (!codeUnlocked) {
+                dialMeshes.forEach(dm => {
+                    const d = player.pos.distanceTo(dm.mesh.position);
+                    if (d < bestDist) { bestDist = d; best = { type: 'dial', index: dm.index, label: `切換第 ${dm.index + 1} 位密碼轉盤 (${dialValues[dm.index]})` }; }
+                });
+            }
+            if (crystalMesh) {
+                const d = player.pos.distanceTo(crystalMesh.position);
+                if (d < 4.5 && d < bestDist + 0.8) {
+                    best = { type: 'crystal', label: shieldBroken ? '奪回 星輝水晶' : '檢視 被封印的星輝水晶' };
+                }
+            }
+
+            currentTarget = best;
+            if (best) {
+                interactLabel.textContent = best.label;
+                interactPrompt.classList.remove('hidden');
+                crosshair.classList.add('active');
+            } else {
+                interactPrompt.classList.add('hidden');
+                crosshair.classList.remove('active');
+            }
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const dt = Math.min(clock.getDelta(), 0.05);
+            const t = clock.getElapsedTime();
+
+            if (gameStarted && !gameOver) {
+                const sec = Math.floor((performance.now() - startTime) / 1000);
+                timerBox.textContent = `⏱ ${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
+            }
+
+            updatePhysics(dt);
+            checkInteract();
+
+            // 1. 巡邏魔眼移動與偵測
+            if (patrolEye) {
+                patrolEye.group.position.z += patrolEye.dir * 3.8 * dt;
+                if (patrolEye.group.position.z > 6.2) patrolEye.dir = -1;
+                if (patrolEye.group.position.z < -6.2) patrolEye.dir = 1;
+                const d = player.pos.distanceTo(patrolEye.group.position);
+                sfx.guardHum(d);
+                if (isLocked && !gameOver && d < 1.85) {
+                    takeDamage('被紅色巡邏魔眼掃到！傳送回迷宮入口', new THREE.Vector3(-12, 1.7, 0));
+                }
+            }
+
+            // 2. 擺錘光刃搖擺與偵測
+            pendulums.forEach(p => {
+                p.pivot.rotation.z = Math.sin(t * p.speed + p.phase) * 0.72;
+                const worldPos = new THREE.Vector3();
+                p.blade.getWorldPosition(worldPos);
+                if (isLocked && !gameOver && player.pos.distanceTo(worldPos) < 1.35) {
+                    takeDamage('被赤紅光刃擊中！', new THREE.Vector3(0, 1.7, 12.2));
+                }
+            });
+
+            // 3. 浮空崩塌木樁週期（顯示 3.5s -> 閃爍 1.0s -> 消失 2.0s）
+            fadingPlatforms.forEach(fp => {
+                const cycle = (t + fp.phase) % 6.5;
+                if (cycle < 3.5) {
+                    fp.box.active = true; fp.box.mesh.visible = true; fp.box.mesh.material.opacity = 1;
+                } else if (cycle < 4.5) {
+                    fp.box.active = true; fp.box.mesh.visible = true;
+                    fp.box.mesh.material.opacity = Math.sin(t * 25) > 0 ? 0.9 : 0.25;
+                } else {
+                    fp.box.active = false; fp.box.mesh.visible = false;
+                }
+            });
+
+            // 4. 中央試煉塔旋轉能量閘門
+            if (towerGate) {
+                towerGate.group.rotation.y += dt * 1.55;
+                const dy = Math.abs(player.pos.y - 9.0);
+                const distXZ = Math.hypot(player.pos.x, player.pos.z);
+                if (isLocked && !gameOver && dy < 1.3 && distXZ < 2.6 && distXZ > 0.8) {
+                    const angToPlayer = Math.atan2(player.pos.z, player.pos.x);
+                    const gateAng = -towerGate.group.rotation.y;
+                    const diff = Math.abs(Math.sin(angToPlayer - gateAng));
+                    if (diff < 0.24) {
+                        takeDamage('遭到能量閘門擊落！', new THREE.Vector3(0, 1.7, 6.2));
+                    }
+                }
+            }
+
+            // NPC 動態
+            npcs.forEach(n => {
+                n.mark.rotation.y += dt * 2.2;
+                n.mark.position.y = 2.4 + Math.sin(t * 3 + n.offset) * 0.08;
+                if (player.pos.distanceTo(n.mesh.position) < 8) {
+                    n.mesh.rotation.y = Math.atan2(player.pos.x - n.mesh.position.x, player.pos.z - n.mesh.position.z);
+                }
+            });
+
+            // 符文與水晶旋轉
+            Object.values(runes).forEach(r => {
+                r.core.rotation.y += dt * (r.active ? 3.5 : 1.2);
+                r.core.position.y = 2.55 + Math.sin(t * 2.5) * 0.1;
+            });
+            if (crystalMesh) {
+                crystalMesh.rotation.y += dt * (shieldBroken ? 2.8 : 0.8);
+                crystalMesh.position.y = 4.0 + Math.sin(t * 2.2) * 0.2;
+            }
+            if (shieldMesh) {
+                shieldMesh.rotation.y -= dt * 0.5;
+                shieldMesh.material.opacity = 0.26 + Math.sin(t * 2.5) * 0.08;
+            }
+
+            // 通關粒子爆炸
+            if (burstParticles) {
+                const pos = burstParticles.pts.geometry.attributes.position.array;
+                burstParticles.vels.forEach((v, i) => {
+                    pos[i * 3] += v.x * dt;
+                    pos[i * 3 + 1] += v.y * dt;
+                    pos[i * 3 + 2] += v.z * dt;
+                    v.y -= 9.8 * dt;
+                });
+                burstParticles.pts.geometry.attributes.position.needsUpdate = true;
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        window.onload = init;
+    </script>
+</body>
+</html>
